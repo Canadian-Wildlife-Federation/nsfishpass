@@ -38,8 +38,11 @@ def main():
 
     if iniSection != 'cmm':
         return
+    
+    print("Loading AIS...")
 
     with appconfig.connectdb() as conn:
+        print("     getting nearest stream ids")
         query = f"""
             ALTER TABLE {datatable} ADD COLUMN IF NOT EXISTS stream_id uuid;
 
@@ -73,11 +76,13 @@ def main():
             cursor.execute(query)
         conn.commit()
 
+        print("     assigning upstream ais")
+
         # Assign upstream ais
         query = f"""
             -- upstream ais
             WITH ais_upstr AS (
-                SELECT ais.id, ais.species, b_dnstr.barrier_id as b_dnstr
+                SELECT ais.id, ais.species, b_dnstr.barrier_id as b_dnstr  -- list of ais point, species, and nearest downstream barrier
                 FROM {datatable} ais
                 CROSS JOIN LATERAL
                 (
@@ -89,19 +94,19 @@ def main():
                         WHERE ST_DWithin(ST_StartPoint(w.geometry),ST_EndPoint(n.geometry),0.01)                        -- recursively get next stream segment by finding where the startpt of next segment is within 0.01
                         AND n.id IS NOT NULL                                                                            -- of endpt of this segment    
                     )
-                    SELECT u.id as stream_id, b.id as barrier_id, b.barrier_cnt_downstr_as
-                    FROM upstream u
+                    SELECT u.id as stream_id, b.id as barrier_id, b.barrier_cnt_downstr_as                              -- identify the nearest barrier downstream of the ais point
+                    FROM upstream u                                                                                     
                     INNER JOIN {iniSection}.barriers b
                         ON b.stream_id_down = u.id
                     WHERE b.barrier_cnt_downstr_as = (
-                        SELECT MIN(b.barrier_cnt_downstr_as) 
+                        SELECT MIN(b.barrier_cnt_downstr_as)                                                             
                         FROM upstream u
                         INNER JOIN {iniSection}.barriers b
                             ON b.stream_id_down = u.id
                     )
                 ) AS b_dnstr
             )
-            UPDATE {iniSection}.barriers b
+            UPDATE {iniSection}.barriers b                      -- add to list of species of ais upstream of a given barrier
             SET ais_upstr = array_append(ais_upstr, au.species)
             FROM ais_upstr au
             WHERE au.b_dnstr = b.id;
@@ -110,6 +115,8 @@ def main():
         with conn.cursor() as cursor:
             cursor.execute(query)
         conn.commit()
+
+        print("     assigning downstream ais")
 
         # Assign downstream ais
         query = f"""
@@ -122,9 +129,15 @@ def main():
                         SELECT id, geometry FROM {iniSection}.{streamTable} WHERE id = CAST(ais.stream_id AS uuid)
                         UNION ALL
                         SELECT n.id, n.geometry
-                        FROM {iniSection}.{streamTable} n, downstream w
-                        WHERE ST_DWithin(ST_EndPoint(w.geometry),ST_StartPoint(n.geometry),0.01)
-                        AND n.id IS NOT NULL
+                        FROM {iniSection}.{streamTable} n
+                        INNER JOIN downstream w 
+                            ON n.geometry && ST_Buffer(ST_EndPoint(w.geometry), 0.0001) -- Uses index
+                            AND ST_DWithin(ST_EndPoint(w.geometry), ST_StartPoint(n.geometry), 0.0001)
+
+
+                        --FROM {iniSection}.{streamTable} n, downstream w
+                        --WHERE ST_DWithin(ST_EndPoint(w.geometry),ST_StartPoint(n.geometry),0.01)
+                        --AND n.id IS NOT NULL
                     )
                     SELECT d.id as stream_id, b.id as barrier_id, b.barrier_cnt_upstr_as
                     FROM downstream d

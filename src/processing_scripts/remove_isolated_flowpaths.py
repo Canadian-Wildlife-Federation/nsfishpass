@@ -20,6 +20,9 @@
 # Removes isolated flowpaths from the stream network
 # ASSUMPTION - data is in equal area projection where distance functions return values in metres
 #
+#
+# Author: Andrew Pozzuoli
+#
 import appconfig
 import networkx as nx
 import shapely.wkb
@@ -79,7 +82,7 @@ def disconnectedIslands(conn):
     for feat in features:
         geom = shapely.wkb.loads(feat[1], hex=True) # linestring from feature of stream network
 
-
+        # build a network
         for i in range(len(geom.coords)-1): 
             G.add_edges_from(
                 [
@@ -96,6 +99,8 @@ def disconnectedIslands(conn):
             id uuid,
             ng int
         );
+        ALTER TABLE IF EXISTS network_groups
+        OWNER TO cwf_analyst;
     """
     with conn.cursor() as cursor:
         cursor.execute(query)
@@ -194,7 +199,7 @@ def deleteIsolated(conn):
 
 
 def main():
-    if iniSection == 'cheticamp':
+    if iniSection == 'cheticamp': # Don't remove isolated streams in cheticamp
         return
     
     with appconfig.connectdb() as conn:

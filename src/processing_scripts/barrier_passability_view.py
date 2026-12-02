@@ -84,6 +84,7 @@ def build_views(conn):
         b.total_upstr_hab_rear_{code} * (1 - p{i}.passability_status::double precision) as discon_total_upstr_hab_rear_{code},
         b.func_upstr_hab_rear_{code} * (p{i}.passability_status::double precision) as con_func_upstr_hab_rear_{code},
         b.total_upstr_hab_rear_{code} * (p{i}.passability_status::double precision) as con_total_upstr_hab_rear_{code},
+        b.barrier_cnt_downstr_{code},
         r{i}.w_func_upstr_hab_{code},
         r{i}.w_total_upstr_hab_{code},
         r{i}.group_id as group_id_{code},
